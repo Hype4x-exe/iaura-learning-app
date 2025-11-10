@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback, useRef, useEffect, memo, useMemo } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,13 +14,13 @@ type Message = {
 
 type TutorMode = "socratic" | "stepbystep" | "examcoach";
 
-const AITutor = () => {
+const AITutor = memo(() => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<TutorMode>("socratic");
   const [loading, setLoading] = useState(false);
 
-  const modes = [
+  const modes = useMemo(() => [
     { 
       id: "socratic", 
       label: "Socratic", 
@@ -39,13 +39,28 @@ const AITutor = () => {
       description: "Quick drills",
       icon: Target
     },
-  ];
+  ], []);
 
-  const handleSend = async () => {
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    if (scrollAreaRef.current) {
+      const scrollContainer = scrollAreaRef.current.querySelector('[data-radix-scroll-area-viewport]');
+      if (scrollContainer) {
+        scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      }
+    }
+  }, [messages, loading]);
+
+  const handleSend = useCallback(async () => {
     if (!input.trim() || loading) return;
 
-    const userMessage: Message = { role: "user", content: input };
+    const trimmedInput = input.trim();
+    const userMessage: Message = { role: "user", content: trimmedInput };
     const newMessages = [...messages, userMessage];
+    
+    // Update UI immediately for better responsiveness
     setMessages(newMessages);
     setInput("");
     setLoading(true);
@@ -55,24 +70,41 @@ const AITutor = () => {
         body: { messages: newMessages, mode },
       });
 
-      if (error) throw error;
+      if (error) {
+        console.error("AI Tutor Error:", error);
+        throw error;
+      }
 
+      // Trim whitespace from AI response
       const assistantMessage: Message = {
         role: "assistant",
-        content: data.reply,
+        content: data?.reply?.trim() || "I received your message but couldn't generate a response. Could you try rephrasing that?",
       };
+      
       setMessages((prev) => [...prev, assistantMessage]);
     } catch (error: any) {
-      console.error("Error:", error);
+      console.error("Error communicating with AI:", error);
+      
+      // More human-friendly error messages
+      let errorContent = "Hmm, I couldn't process that — want to try asking in a different way?";
+      
+      if (error.message?.includes("network") || error.message?.includes("fetch")) {
+        errorContent = "Oops! Looks like there's a connection issue. Check your internet and try again?";
+      } else if (error.message?.includes("timeout")) {
+        errorContent = "That's taking longer than expected. Mind trying again?";
+      } else if (error.message?.includes("unauthorized") || error.message?.includes("auth")) {
+        errorContent = "I need you to be logged in to help you. Could you check your session?";
+      }
+      
       const errorMessage: Message = {
         role: "assistant",
-        content: error.message || "Sorry, I encountered an error. Please try again.",
+        content: errorContent,
       };
       setMessages((prev) => [...prev, errorMessage]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [input, loading, messages, mode]);
 
   return (
     <div className="min-h-screen bg-background p-4 pb-24">
@@ -110,7 +142,7 @@ const AITutor = () => {
 
         {/* Chat Interface */}
         <Card className="glass overflow-hidden shadow-md fade-in-up border-border" style={{ animationDelay: '0.1s' }}>
-          <ScrollArea className="h-[450px] p-5">
+          <ScrollArea className="h-[450px] p-5" ref={scrollAreaRef}>
             {messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-center space-y-4">
                 <MessageSquare className="w-16 h-16 text-muted-foreground/30" />
@@ -142,7 +174,7 @@ const AITutor = () => {
                           : "glass border-border"
                       )}
                     >
-                      {msg.content}
+                      {msg.content.trim()}
                     </div>
                   </div>
                 ))}
@@ -167,10 +199,16 @@ const AITutor = () => {
               <Input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                onKeyPress={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
+                onKeyPress={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
                 placeholder="Ask a question..."
                 className="glass border-border rounded-2xl px-4 py-6 text-sm focus:ring-2 focus:ring-primary"
                 disabled={loading}
+                autoComplete="off"
               />
               <Button
                 onClick={handleSend}
@@ -189,6 +227,8 @@ const AITutor = () => {
       </div>
     </div>
   );
-};
+});
+
+AITutor.displayName = 'AITutor';
 
 export default AITutor;

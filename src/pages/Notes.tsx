@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback, useMemo, memo } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,7 +9,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FileText, Loader2, Edit2, Save, X, Maximize2 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { FileText, Loader2, Edit2, Save, X, Maximize2, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
@@ -22,7 +32,7 @@ type Note = {
   created_at: string;
 };
 
-const Notes = () => {
+const Notes = memo(() => {
   const [notes, setNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -31,13 +41,12 @@ const Notes = () => {
   const [saving, setSaving] = useState(false);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [noteToDelete, setNoteToDelete] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const { user } = useAuth();
 
-  useEffect(() => {
-    fetchNotes();
-  }, [user]);
-
-  const fetchNotes = async () => {
+  const fetchNotes = useCallback(async () => {
     if (!user) return;
     
     try {
@@ -54,21 +63,25 @@ const Notes = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user]);
 
-  const handleEdit = (note: Note) => {
+  useEffect(() => {
+    fetchNotes();
+  }, [fetchNotes]);
+
+  const handleEdit = useCallback((note: Note) => {
     setEditingId(note.id);
     setEditTitle(note.title);
     setEditContent(note.content);
-  };
+  }, []);
 
-  const handleCancelEdit = () => {
+  const handleCancelEdit = useCallback(() => {
     setEditingId(null);
     setEditTitle("");
     setEditContent("");
-  };
+  }, []);
 
-  const handleSave = async (noteId: string) => {
+  const handleSave = useCallback(async (noteId: string) => {
     if (!editTitle.trim() || !editContent.trim()) {
       toast.error("Title and content cannot be empty");
       return;
@@ -100,14 +113,43 @@ const Notes = () => {
     } finally {
       setSaving(false);
     }
-  };
+  }, [editTitle, editContent, notes]);
 
-  const handleViewNote = (note: Note) => {
+  const handleViewNote = useCallback((note: Note) => {
     setSelectedNote(note);
     setIsDialogOpen(true);
-  };
+  }, []);
 
-  const formatDate = (dateString: string) => {
+  const handleDeleteClick = useCallback((noteId: string) => {
+    setNoteToDelete(noteId);
+    setDeleteDialogOpen(true);
+  }, []);
+
+  const handleDeleteConfirm = useCallback(async () => {
+    if (!noteToDelete) return;
+
+    setDeleting(true);
+    try {
+      const { error } = await supabase
+        .from("notes")
+        .delete()
+        .eq("id", noteToDelete);
+
+      if (error) throw error;
+
+      setNotes(notes.filter(note => note.id !== noteToDelete));
+      toast.success("Note deleted successfully!");
+      setDeleteDialogOpen(false);
+      setNoteToDelete(null);
+    } catch (error) {
+      console.error("Error deleting note:", error);
+      toast.error("Failed to delete note");
+    } finally {
+      setDeleting(false);
+    }
+  }, [noteToDelete, notes]);
+
+  const formatDate = useCallback((dateString: string) => {
     const date = new Date(dateString);
     const now = new Date();
     const diffInDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
@@ -116,7 +158,7 @@ const Notes = () => {
     if (diffInDays === 1) return "Yesterday";
     if (diffInDays < 7) return `${diffInDays} days ago`;
     return date.toLocaleDateString();
-  };
+  }, []);
 
   if (loading) {
     return (
@@ -239,17 +281,30 @@ const Notes = () => {
                     </Button>
                   </div>
                 ) : (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleEdit(note);
-                    }}
-                    className="hover:bg-primary/10"
-                  >
-                    <Edit2 className="w-4 h-4 mr-1" /> Edit
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleEdit(note);
+                      }}
+                      className="hover:bg-primary/10"
+                    >
+                      <Edit2 className="w-4 h-4 mr-1" /> Edit
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteClick(note.id);
+                      }}
+                      className="hover:bg-destructive/10 text-destructive hover:text-destructive"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
                 )}
               </div>
             </Card>
@@ -294,8 +349,35 @@ const Notes = () => {
           )}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you sure you want to delete this note?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. This will permanently delete your note
+              from our servers.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteConfirm}
+              disabled={deleting}
+              className="bg-destructive hover:bg-destructive/90"
+            >
+              {deleting ? (
+                <Loader2 className="w-4 h-4 animate-spin mr-2" />
+              ) : null}
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
-};
+});
+
+Notes.displayName = 'Notes';
 
 export default Notes;

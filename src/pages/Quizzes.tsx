@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, memo, useCallback } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -6,8 +6,18 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { ClipboardCheck, Loader2, CheckCircle2, XCircle, Trophy } from "lucide-react";
+import { ClipboardCheck, Loader2, CheckCircle2, XCircle, Trophy, Trash2 } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface Quiz {
   id: string;
@@ -24,7 +34,7 @@ interface Question {
   explanation: string | null;
 }
 
-const Quizzes = () => {
+const Quizzes = memo(() => {
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [selectedQuiz, setSelectedQuiz] = useState<Quiz | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -32,13 +42,12 @@ const Quizzes = () => {
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
   const [showResults, setShowResults] = useState(false);  
   const [loading, setLoading] = useState(true);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [quizToDelete, setQuizToDelete] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const { user } = useAuth();
 
-  useEffect(() => {
-    fetchQuizzes();
-  }, [user]);
-
-  const fetchQuizzes = async () => {
+  const fetchQuizzes = useCallback(async () => {
     if (!user) return;
 
     try {
@@ -56,7 +65,49 @@ const Quizzes = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    fetchQuizzes();
+  }, [fetchQuizzes]);
+
+  const handleDeleteClick = useCallback((quizId: string) => {
+    setQuizToDelete(quizId);
+    setDeleteDialogOpen(true);
+  }, []);
+
+  const handleDeleteConfirm = useCallback(async () => {
+    if (!quizToDelete) return;
+
+    setDeleting(true);
+    try {
+      // Delete all questions associated with this quiz first
+      const { error: questionsError } = await supabase
+        .from("questions")
+        .delete()
+        .eq("quiz_id", quizToDelete);
+
+      if (questionsError) throw questionsError;
+
+      // Delete the quiz
+      const { error: quizError } = await supabase
+        .from("quizzes")
+        .delete()
+        .eq("id", quizToDelete);
+
+      if (quizError) throw quizError;
+
+      setQuizzes(quizzes.filter(quiz => quiz.id !== quizToDelete));
+      toast.success("Quiz deleted successfully!");
+      setDeleteDialogOpen(false);
+      setQuizToDelete(null);
+    } catch (error) {
+      console.error("Error deleting quiz:", error);
+      toast.error("Failed to delete quiz");
+    } finally {
+      setDeleting(false);
+    }
+  }, [quizToDelete, quizzes]);
 
   const loadQuiz = async (quiz: Quiz) => {
     try {
@@ -173,19 +224,56 @@ const Quizzes = () => {
             quizzes.map((quiz) => (
               <Card
                 key={quiz.id}
-                className="glass cursor-pointer transition-all duration-300 hover:shadow-md hover:-translate-y-1"
-                onClick={() => loadQuiz(quiz)}
+                className="glass transition-all duration-300 hover:shadow-md hover:-translate-y-1"
               >
-                <CardHeader>
-                  <CardTitle className="text-lg">{quiz.title}</CardTitle>
-                  <CardDescription>
-                    Created {new Date(quiz.created_at).toLocaleDateString()}
-                  </CardDescription>
+                <CardHeader className="flex flex-row items-start justify-between space-y-0">
+                  <div className="flex-1 cursor-pointer" onClick={() => loadQuiz(quiz)}>
+                    <CardTitle className="text-lg">{quiz.title}</CardTitle>
+                    <CardDescription>
+                      Created {new Date(quiz.created_at).toLocaleDateString()}
+                    </CardDescription>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteClick(quiz.id);
+                    }}
+                    className="hover:bg-destructive/10 text-destructive hover:text-destructive"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
                 </CardHeader>
               </Card>
             ))
           )}
         </div>
+
+        <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Are you sure you want to delete this quiz?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This action cannot be undone. This will permanently delete the quiz
+                and all its questions from our servers.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleDeleteConfirm}
+                disabled={deleting}
+                className="bg-destructive hover:bg-destructive/90"
+              >
+                {deleting ? (
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                ) : null}
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     );
   }
@@ -333,6 +421,8 @@ const Quizzes = () => {
       </div>
     </div>
   );
-};
+});
+
+Quizzes.displayName = 'Quizzes';
 
 export default Quizzes;

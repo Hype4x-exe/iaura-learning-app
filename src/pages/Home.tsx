@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, memo, useCallback } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { BookOpen, Brain, MessageSquare, Sparkles, ClipboardCheck } from "lucide-react";
@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import logo from "@/assets/logo.png";
 
-const Home = () => {
+const Home = memo(() => {
   const navigate = useNavigate();
   const [quote] = useState("The beautiful thing about learning is that nobody can take it away from you.");
 
@@ -105,6 +105,8 @@ const Home = () => {
       </div>
     </div>
   );
-};
+});
+
+Home.displayName = 'Home';
 
 export default Home;

@@ -1,8 +1,9 @@
+import { memo } from "react";
 import { Home, BookOpen, FileText, MessageSquare, User, ClipboardCheck } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
-const Navigation = () => {
+const Navigation = memo(() => {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -41,6 +42,8 @@ const Navigation = () => {
       </div>
     </nav>
   );
-};
+});
+
+Navigation.displayName = 'Navigation';
 
 export default Navigation;
